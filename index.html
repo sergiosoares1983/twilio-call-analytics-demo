@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call Analytics Demo (dummy data)</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b2430; --muted: #5f6b7a; --line: #dde2e8;
+    --in: #1f5fbf; --out: #d9822b;
+    --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12161c; --panel: #1b212a; --ink: #e8ecf1; --muted: #98a3b1; --line: #2c3541;
+            --in: #6ea2f0; --out: #f0a860; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); line-height: 1.5; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 0 0 12px; }
+  p { margin: 0 0 12px; max-width: 70ch; }
+  .notice { background: var(--panel); border-left: 4px solid var(--in); padding: 10px 14px; margin: 16px 0 28px; color: var(--muted); }
+  section.block { margin-bottom: 40px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 16px; }
+  select, button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--in); outline-offset: 2px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+  .kpi b { display: block; font-size: 1.5rem; }
+  .kpi span { color: var(--muted); font-size: .9rem; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  .legend { display: flex; gap: 16px; font-size: .9rem; margin-bottom: 6px; color: var(--muted); }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  svg text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+  .gridline { stroke: var(--line); stroke-width: 1; }
+  .b-in { fill: var(--in); } .b-out { fill: var(--out); }
+  .small { font-size: .85rem; color: var(--muted); }
+  code { background: var(--line); padding: 1px 5px; border-radius: 4px; font-size: .85em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Call analytics demo</h1>
+  <p>A sanitised example of two reports built from telephony data: recordings for one customer, and inbound vs outbound call volume over time.</p>
+  <div class="notice">All data on this page is randomly generated in your browser. There are no real customers, phone numbers, calls or recordings, and no audio. Fields are shaped like a telephony provider's call and recording records.</div>
+
+  <section class="block" aria-labelledby="rec-h">
+    <h2 id="rec-h">1. Call recordings for one customer</h2>
+    <div class="controls">
+      <label>Customer <select id="recCustomer"></select></label>
+      <label>Direction <select id="recDir">
+        <option value="all">All</option><option>inbound</option><option>outbound-api</option><option>outbound-dial</option>
+      </select></label>
+    </div>
+    <div class="kpis" id="recKpis"></div>
+    <div class="panel scroll">
+      <table>
+        <thead><tr><th>Recording ID</th><th>Date and time</th><th>Direction</th><th>From</th><th>To</th><th class="num">Duration</th></tr></thead>
+        <tbody id="recRows"></tbody>
+      </table>
+    </div>
+    <p class="small" style="margin-top:8px"><span id="recShown"></span> <button id="more" type="button">Show 25 more</button></p>
+  </section>
+
+  <section class="block" aria-labelledby="vol-h">
+    <h2 id="vol-h">2. Inbound and outbound call volume</h2>
+    <div class="controls">
+      <label>Customer <select id="volCustomer"></select></label>
+      <label>Group by <select id="gran">
+        <option value="day">Day (last 30)</option><option value="month" selected>Month (last 12)</option><option value="year">Year</option>
+      </select></label>
+    </div>
+    <div class="kpis" id="volKpis"></div>
+    <div class="panel">
+      <div class="legend"><span><i class="sw" style="background:var(--in)"></i>Inbound</span><span><i class="sw" style="background:var(--out)"></i>Outbound</span></div>
+      <div class="scroll"><svg id="chart" viewBox="0 0 900 280" width="100%" role="img" aria-label="Grouped bar chart of inbound and outbound calls"></svg></div>
+    </div>
+    <div class="panel scroll" style="margin-top:12px">
+      <table>
+        <thead><tr><th>Period</th><th class="num">Inbound</th><th class="num">Outbound</th><th class="num">Total</th></tr></thead>
+        <tbody id="volRows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const CUSTOMERS = [
+  { name: "Customer A", inb: 40, out: 22 }, { name: "Customer B", inb: 28, out: 30 },
+  { name: "Customer C", inb: 55, out: 12 }, { name: "Customer D", inb: 18, out: 25 },
+  { name: "Customer E", inb: 33, out: 18 }
+];
+const DAY = 864e5, START = Date.UTC(2024, 0, 1);
+const now = new Date(), END = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const pad = n => String(n).padStart(2, "0");
+const fmtDate = t => { const d = new Date(t); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
+
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// Daily inbound/outbound counts per customer (fixed seed so the demo looks the same each visit)
+const daily = CUSTOMERS.map((c, i) => {
+  const r = mulberry(100 + i), rows = [];
+  for (let t = START; t <= END; t += DAY) {
+    const dow = new Date(t).getUTCDay(), wk = (dow === 0 || dow === 6) ? 0.25 : 1;
+    const growth = 1 + 0.4 * (t - START) / (END - START);
+    rows.push({ t, inb: Math.round(c.inb * wk * growth * (0.7 + 0.6 * r())),
+                   out: Math.round(c.out * wk * growth * (0.7 + 0.6 * r())) });
+  }
+  return rows;
+});
+
+// ---------- Recordings ----------
+const hex = r => Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(r() * 16)]).join("");
+const recCache = {};
+function recordingsFor(ci) {
+  if (recCache[ci]) return recCache[ci];
+  const r = mulberry(900 + ci), list = [];
+  const last30 = daily[ci].slice(-30);
+  last30.forEach(d => {
+    const n = Math.round((d.inb + d.out) * 0.6);
+    for (let k = 0; k < n; k++) {
+      const dir = r() < d.inb / (d.inb + d.out) ? "inbound" : (r() < 0.6 ? "outbound-api" : "outbound-dial");
+      const num = "+44 7700 900" + pad(Math.floor(r() * 100)).padStart(3, "0");
+      const own = "+44 7700 900" + (100 + ci);
+      list.push({ id: "RE" + hex(r), t: d.t + Math.floor((8 + r() * 10) * 3600e3), dir,
+                  from: dir === "inbound" ? num : own, to: dir === "inbound" ? own : num,
+                  dur: 20 + Math.floor(r() * 880) });
+    }
+  });
+  return recCache[ci] = list.sort((a, b) => b.t - a.t);
+}
+const mmss = s => `${Math.floor(s / 60)}:${pad(s % 60)}`;
+let shown = 25;
+
+function renderRecordings() {
+  const ci = +recCustomer.value, dir = recDir.value;
+  const all = recordingsFor(ci).filter(x => dir === "all" || x.dir === dir);
+  const totalSec = all.reduce((s, x) => s + x.dur, 0);
+  recKpis.innerHTML = [["Recordings (last 30 days)", all.length], ["Total recorded time", Math.round(totalSec / 60) + " min"],
+    ["Average length", all.length ? mmss(Math.round(totalSec / all.length)) : "-"]]
+    .map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+  recRows.innerHTML = all.slice(0, shown).map(x => {
+    const d = new Date(x.t);
+    return `<tr><td><code>${x.id.slice(0, 12)}…</code></td><td>${fmtDate(x.t)} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}</td>
+      <td>${x.dir}</td><td>${x.from}</td><td>${x.to}</td><td class="num">${mmss(x.dur)}</td></tr>`;
+  }).join("") || `<tr><td colspan="6">No recordings match.</td></tr>`;
+  recShown.textContent = `Showing ${Math.min(shown, all.length)} of ${all.length}.`;
+  more.hidden = shown >= all.length;
+}
+
+// ---------- Volume ----------
+function buckets(ci, gran) {
+  const rows = ci === "all" ? daily[0].map((_, i) => ({ t: daily[0][i].t,
+      inb: daily.reduce((s, c) => s + c[i].inb, 0), out: daily.reduce((s, c) => s + c[i].out, 0) }))
+    : daily[+ci];
+  const map = new Map();
+  rows.forEach(d => {
+    const dt = new Date(d.t), y = dt.getUTCFullYear(), m = dt.getUTCMonth();
+    const key = gran === "day" ? fmtDate(d.t) : gran === "month" ? `${y}-${pad(m + 1)}` : `${y}`;
+    const label = gran === "day" ? `${dt.getUTCDate()} ${MONTHS[m]}` : gran === "month" ? `${MONTHS[m]} ${String(y).slice(2)}` : `${y}`;
+    const b = map.get(key) || { key, label, inb: 0, out: 0 };
+    b.inb += d.inb; b.out += d.out; map.set(key, b);
+  });
+  const arr = [...map.values()];
+  return gran === "day" ? arr.slice(-30) : gran === "month" ? arr.slice(-12) : arr;
+}
+
+function renderVolume() {
+  const data = buckets(volCustomer.value, gran.value);
+  const ti = data.reduce((s, b) => s + b.inb, 0), to = data.reduce((s, b) => s + b.out, 0);
+  const peak = data.reduce((a, b) => (b.inb + b.out > a.inb + a.out ? b : a));
+  volKpis.innerHTML = [["Inbound calls", ti.toLocaleString()], ["Outbound calls", to.toLocaleString()],
+    ["Inbound share", (100 * ti / (ti + to)).toFixed(0) + "%"], ["Busiest period", peak.label]]
+    .map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  const W = 900, H = 280, L = 44, B = 28, T = 10, n = data.length;
+  const max = Math.max(...data.map(b => Math.max(b.inb, b.out)));
+  const step = Math.pow(10, Math.floor(Math.log10(max))) * (max / Math.pow(10, Math.floor(Math.log10(max))) > 5 ? 2 : 1);
+  const top = Math.ceil(max / step) * step, plotH = H - B - T, g = (W - L) / n, bw = Math.min(g * 0.38, 26);
+  let svg = "";
+  for (let v = 0; v <= top; v += step) {
+    const y = T + plotH - plotH * v / top;
+    svg += `<line class="gridline" x1="${L}" x2="${W}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${v}</text>`;
+  }
+  const every = Math.ceil(n / 12);
+  data.forEach((b, i) => {
+    const x = L + g * i + g / 2, hi = plotH * b.inb / top, ho = plotH * b.out / top;
+    svg += `<rect class="b-in" x="${x - bw - 1}" y="${T + plotH - hi}" width="${bw}" height="${hi}"><title>${b.label}: ${b.inb} inbound</title></rect>`;
+    svg += `<rect class="b-out" x="${x + 1}" y="${T + plotH - ho}" width="${bw}" height="${ho}"><title>${b.label}: ${b.out} outbound</title></rect>`;
+    if (i % every === 0) svg += `<text x="${x}" y="${H - 8}" text-anchor="middle">${b.label}</text>`;
+  });
+  chart.innerHTML = svg;
+
+  volRows.innerHTML = [...data].reverse().map(b =>
+    `<tr><td>${b.key}</td><td class="num">${b.inb.toLocaleString()}</td><td class="num">${b.out.toLocaleString()}</td><td class="num">${(b.inb + b.out).toLocaleString()}</td></tr>`).join("");
+}
+
+// ---------- Wire up ----------
+const recCustomer = document.getElementById("recCustomer"), recDir = document.getElementById("recDir"),
+  recKpis = document.getElementById("recKpis"), recRows = document.getElementById("recRows"),
+  recShown = document.getElementById("recShown"), more = document.getElementById("more"),
+  volCustomer = document.getElementById("volCustomer"), gran = document.getElementById("gran"),
+  volKpis = document.getElementById("volKpis"), chart = document.getElementById("chart"), volRows = document.getElementById("volRows");
+recCustomer.innerHTML = CUSTOMERS.map((c, i) => `<option value="${i}">${c.name}</option>`).join("");
+volCustomer.innerHTML = `<option value="all">All customers</option>` + recCustomer.innerHTML;
+recCustomer.onchange = recDir.onchange = () => { shown = 25; renderRecordings(); };
+more.onclick = () => { shown += 25; renderRecordings(); };
+volCustomer.onchange = gran.onchange = renderVolume;
+renderRecordings(); renderVolume();
+</script>
+</body>
+</html>
